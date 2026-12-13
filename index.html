@@ -582,28 +582,53 @@ function renderGoals(){
 
 /* ================= SYNCHRONISATION MULTI-APPAREILS ================= */
 
-const SYNC_URL='https://jsonblob.com/api/jsonBlob/';
+function syncUrl(code){
+  return (state.sync && state.sync.backend==='extendsclass')
+    ? 'https://api.extendsclass.com/json-storage/bin/'+code
+    : 'https://jsonblob.com/api/jsonBlob/'+code;
+}
 function syncPayload(){ const {sync, ...rest}=state; return JSON.stringify(rest); }
 let pushTimer=null;
 function schedulePush(){ clearTimeout(pushTimer); pushTimer=setTimeout(()=>pushSync(true), 2500); }
 
 async function createSync(){
+  const errs=[];
+  if(!state.sync) state.sync={};
+  state.sync.code=null;
+  // 1) jsonblob (id dans l'en-tête Location)
   try{
-    const r=await fetch(SYNC_URL, {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'}, body:syncPayload()});
+    const r=await fetch('https://jsonblob.com/api/jsonBlob', {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'}, body:syncPayload()});
     if(!r.ok) throw new Error('HTTP '+r.status);
     const loc=r.headers.get('Location')||r.headers.get('X-jsonblob');
-    if(!loc) throw new Error('localisation introuvable');
-    const code=loc.split('/').pop();
-    state.sync={code:code, last:new Date().toISOString()};
+    if(!loc) throw new Error('en-tête introuvable');
+    state.sync={code:loc.split('/').pop(), backend:'jsonblob', last:new Date().toISOString()};
+  }catch(e){ errs.push('Service n°1 : '+e.message); }
+  // 2) secours : extendsclass (id dans le corps de la réponse)
+  if(!state.sync.code){
+    try{
+      const r=await fetch('https://api.extendsclass.com/json-storage/bin', {method:'POST', headers:{'Content-Type':'application/json'}, body:syncPayload()});
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      const j=await r.json();
+      if(!j || !j.id) throw new Error('réponse inattendue');
+      state.sync={code:j.id, backend:'extendsclass', last:new Date().toISOString()};
+    }catch(e){ errs.push('Service n°2 : '+e.message); }
+  }
+  if(state.sync && state.sync.code){
     save(); renderAll(); syncModal();
     toast('Synchro activée ✓ Note ton code !');
-  }catch(e){ alert("Impossible de créer la synchro (connexion ?). En attendant, utilise Export/Import dans les actions en bas de page."); }
+  } else {
+    modal2('☁️ Synchronisation — échec',
+      '<p>La création du code a échoué. Vérifie ta connexion internet et réessaie.</p>'+
+      '<p style="font-size:12px;color:var(--muted);margin-top:8px">'+errs.map(esc).join('<br>')+'</p>'+
+      '<p style="font-size:12px;color:var(--muted);margin-top:8px">En attendant, utilise « 💾 Sauvegarder (export) » en bas de page pour ne rien perdre.</p>'+
+      '<br><button class="primary" onclick="createSync()">🔄 RÉESSAYER</button>');
+  }
 }
 
 async function pushSync(silent){
   if(!state.sync || !state.sync.code) return;
   try{
-    const r=await fetch(SYNC_URL+state.sync.code, {method:'PUT', headers:{'Content-Type':'application/json'}, body:syncPayload()});
+    const r=await fetch(syncUrl(state.sync.code), {method:'PUT', headers:{'Content-Type':'application/json'}, body:syncPayload()});
     if(!r.ok) throw new Error('HTTP '+r.status);
     state.sync.last=new Date().toISOString();
     localStorage.setItem('discipline_v1', JSON.stringify(state));
@@ -614,7 +639,7 @@ async function pushSync(silent){
 async function pullSync(silent){
   if(!state.sync || !state.sync.code) return;
   try{
-    const r=await fetch(SYNC_URL+state.sync.code);
+    const r=await fetch(syncUrl(state.sync.code));
     if(!r.ok) throw new Error('HTTP '+r.status);
     const remote=await r.json();
     mergeRemote(remote); renderAll();
