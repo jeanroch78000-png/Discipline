@@ -157,6 +157,13 @@
   .setrow{display:flex;gap:6px;align-items:center;margin:7px 0}
   .setrow .ico{font-size:20px;width:26px;text-align:center}
   .codebox{font-family:monospace;font-size:14px;background:#0d1120;border:1px solid var(--accent);border-radius:10px;padding:12px;margin:10px 0;word-break:break-all;text-align:center;color:var(--accent);user-select:all}
+  .modal textarea{width:100%;min-height:64px;background:#0d1120;border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:8px 10px;font-size:13px;font-family:inherit;resize:vertical}
+  .modal label{display:block;font-size:11px;color:var(--muted);margin:10px 0 3px;text-transform:uppercase;letter-spacing:1px}
+  .menubtn{display:block;width:100%;margin:8px 0;text-align:left;font-size:14px}
+  .edbox{border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0}
+  .edbox input[type=text]{width:100%;margin:4px 0}
+  .sep{border-top:1px solid var(--line);margin:14px 0}
+  a.link{color:var(--accent);font-weight:700}
 </style>
 </head>
 <body>
@@ -309,6 +316,8 @@ function tasks(){
   return out;
 }
 function dailyMax(){ let p=0; tasks().forEach(t=>p+=t.pts); return p+BONUS_PERFECT; }
+function getRecipes(){ return (state.settings&&state.settings.recipes&&state.settings.recipes.length)?state.settings.recipes:RECIPES; }
+function getGoals(){ return (state.settings&&state.settings.goals&&state.settings.goals.length)?state.settings.goals:MONTHLY_GOALS; }
 
 const BADGES = [
   {id:'first',   i:'👶', n:'Premier pas',      d:'1er jour enregistré',            test:s=>s.totalDays>=1},
@@ -500,7 +509,8 @@ function renderDay(){
 
 function renderSunday(sun){
   const week=Math.floor((new Date(selectedDay)-new Date(2024,0,1))/604800000);
-  const r=RECIPES[((week%RECIPES.length)+RECIPES.length)%RECIPES.length];
+  const RL=getRecipes();
+  const r=RL[((week%RL.length)+RL.length)%RL.length];
   const d=state.days[selectedDay]||{};
   sun.innerHTML=
    '<h2>🍳 Dimanche — Récupération</h2>'+
@@ -568,10 +578,10 @@ function renderBadges(){
 
 function renderGoals(){
   const m=new Date().getMonth();
-  const order=[11,0,1,2,3,4];
   const box=document.getElementById('goals'); box.innerHTML='';
-  MONTHLY_GOALS.forEach((g,i)=>{
-    const mi=order[i]; const cur=mi===m;
+  const MONTH_NAMES=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
+  getGoals().forEach((g,i)=>{
+    const cur=g.m && g.m.toLowerCase()===MONTH_NAMES[m].toLowerCase();
     const el=document.createElement('details'); el.className='goal';
     if(cur) el.open=true;
     el.innerHTML='<summary>'+g.i+' '+g.m+(cur?' <span style="font-size:11px;color:var(--accent);font-weight:800">← MOIS EN COURS</span>':'')+'</summary>'+
@@ -590,12 +600,16 @@ function syncUrl(code){
 function syncPayload(){ const {sync, ...rest}=state; return JSON.stringify(rest); }
 let pushTimer=null;
 function schedulePush(){ clearTimeout(pushTimer); pushTimer=setTimeout(()=>pushSync(true), 2500); }
+function ghHeaders(extra){
+  const h={'Authorization':'Bearer '+state.sync.token, 'Accept':'application/vnd.github+json'};
+  if(extra) h['Content-Type']='application/json';
+  return h;
+}
 
 async function createSync(){
   const errs=[];
   if(!state.sync) state.sync={};
   state.sync.code=null;
-  // 1) jsonblob (id dans l'en-tête Location)
   try{
     const r=await fetch('https://jsonblob.com/api/jsonBlob', {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'}, body:syncPayload()});
     if(!r.ok) throw new Error('HTTP '+r.status);
@@ -603,7 +617,6 @@ async function createSync(){
     if(!loc) throw new Error('en-tête introuvable');
     state.sync={code:loc.split('/').pop(), backend:'jsonblob', last:new Date().toISOString()};
   }catch(e){ errs.push('Service n°1 : '+e.message); }
-  // 2) secours : extendsclass (id dans le corps de la réponse)
   if(!state.sync.code){
     try{
       const r=await fetch('https://api.extendsclass.com/json-storage/bin', {method:'POST', headers:{'Content-Type':'application/json'}, body:syncPayload()});
@@ -618,17 +631,21 @@ async function createSync(){
     toast('Synchro activée ✓ Note ton code !');
   } else {
     modal2('☁️ Synchronisation — échec',
-      '<p>La création du code a échoué. Vérifie ta connexion internet et réessaie.</p>'+
+      '<p>Les services cloud anonymes sont bloqués sur ta connexion. Utilise la <b>méthode GitHub</b> ci-dessous (fiable, via ton compte).</p>'+
       '<p style="font-size:12px;color:var(--muted);margin-top:8px">'+errs.map(esc).join('<br>')+'</p>'+
-      '<p style="font-size:12px;color:var(--muted);margin-top:8px">En attendant, utilise « 💾 Sauvegarder (export) » en bas de page pour ne rien perdre.</p>'+
-      '<br><button class="primary" onclick="createSync()">🔄 RÉESSAYER</button>');
+      '<br><button class="primary" onclick="syncModal()">OUVRIR LA MÉTHODE GITHUB</button>');
   }
 }
 
 async function pushSync(silent){
   if(!state.sync || !state.sync.code) return;
   try{
-    const r=await fetch(syncUrl(state.sync.code), {method:'PUT', headers:{'Content-Type':'application/json'}, body:syncPayload()});
+    let r;
+    if(state.sync.backend==='gist'){
+      r=await fetch('https://api.github.com/gists/'+state.sync.code, {method:'PATCH', headers:ghHeaders(true), body:JSON.stringify({files:{'discipline-sync.json':{content:syncPayload()}}})});
+    } else {
+      r=await fetch(syncUrl(state.sync.code), {method:'PUT', headers:{'Content-Type':'application/json'}, body:syncPayload()});
+    }
     if(!r.ok) throw new Error('HTTP '+r.status);
     state.sync.last=new Date().toISOString();
     localStorage.setItem('discipline_v1', JSON.stringify(state));
@@ -639,9 +656,19 @@ async function pushSync(silent){
 async function pullSync(silent){
   if(!state.sync || !state.sync.code) return;
   try{
-    const r=await fetch(syncUrl(state.sync.code));
-    if(!r.ok) throw new Error('HTTP '+r.status);
-    const remote=await r.json();
+    let remote=null;
+    if(state.sync.backend==='gist'){
+      const r=await fetch('https://api.github.com/gists/'+state.sync.code, {headers:ghHeaders(false)});
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      const j=await r.json();
+      const c=j.files && j.files['discipline-sync.json'] && j.files['discipline-sync.json'].content;
+      if(!c) throw new Error('gist vide');
+      remote=JSON.parse(c);
+    } else {
+      const r=await fetch(syncUrl(state.sync.code));
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      remote=await r.json();
+    }
     mergeRemote(remote); renderAll();
     if(!silent) toast('Récupéré ☁️');
   }catch(e){ if(!silent) toast('Échec de la récupération — réessaie'); }
@@ -661,12 +688,50 @@ function mergeRemote(remote){
   localStorage.setItem('discipline_v1', JSON.stringify(state));
 }
 
-function connectSync(){
+async function connectSync(){
   const el=document.getElementById('syncCodeInput');
   const code=(el&&el.value||'').trim();
   if(!code){ toast('Colle d’abord un code'); return; }
-  state.sync={code:code, last:null};
-  save(); pullSync(true); syncModal(); toast('Appareil lié ✓');
+  for(const b of ['jsonblob','extendsclass']){
+    try{
+      const url= b==='extendsclass' ? 'https://api.extendsclass.com/json-storage/bin/'+code : 'https://jsonblob.com/api/jsonBlob/'+code;
+      const r=await fetch(url);
+      if(r.ok){
+        const j=await r.json();
+        if(j && j.days){
+          state.sync={code:code, backend:b, last:null};
+          save(); pullSync(true); syncModal(); toast('Appareil lié ✓');
+          return;
+        }
+      }
+    }catch(e){}
+  }
+  toast('Code cloud inconnu — essaie la méthode GitHub');
+  syncModal();
+}
+
+async function gistCreateOrLink(){
+  const tokEl=document.getElementById('ghTokenInput');
+  const gidEl=document.getElementById('ghGistInput');
+  const tok=(tokEl&&tokEl.value||'').trim();
+  const gid=(gidEl&&gidEl.value||'').trim();
+  if(!tok){ toast('Colle d’abord ton token GitHub'); return; }
+  try{
+    if(gid){
+      const r=await fetch('https://api.github.com/gists/'+gid, {headers:ghHeaders(false)});
+      if(!r.ok) throw new Error('HTTP '+r.status+' — token ou code invalide');
+      state.sync={code:gid, backend:'gist', token:tok, last:null};
+      save(); pullSync(true); syncModal(); toast('Appareil lié via GitHub ✓');
+      return;
+    }
+    const r=await fetch('https://api.github.com/gists', {method:'POST', headers:ghHeaders(true),
+      body:JSON.stringify({description:'DISCIPLINE — données de suivi (gist secret)', public:false, files:{'discipline-sync.json':{content:syncPayload()}}})});
+    if(!r.ok){ const j=await r.json().catch(()=>({})); throw new Error('HTTP '+r.status+' '+(j.message||'')); }
+    const j=await r.json();
+    state.sync={code:j.id, backend:'gist', token:tok, last:new Date().toISOString()};
+    save(); renderAll(); syncModal();
+    toast('Synchro GitHub activée ✓');
+  }catch(e){ modal2('GitHub — échec', '<p>'+esc(e.message)+'</p><p style="font-size:12px;color:var(--muted);margin-top:8px">Vérifie que le token a bien la case « gist » cochée, puis réessaie.</p><br><button class="primary" onclick="syncModal()">RETOUR</button>'); }
 }
 
 function disconnectSync(){
@@ -678,19 +743,30 @@ function disconnectSync(){
 function syncModal(){
   let html;
   if(state.sync && state.sync.code){
-    html='<p>Ton <b>code de synchronisation</b> — colle-le sur ton autre appareil :</p>'+
+    const viaGist=state.sync.backend==='gist';
+    html='<p>Ton <b>code de synchronisation</b> :</p>'+
       '<div class="codebox">'+state.sync.code+'</div>'+
-      '<p style="font-size:12px;color:var(--muted)">Dernière synchro : '+(state.sync.last?new Date(state.sync.last).toLocaleString('fr-FR'):'—')+'</p>'+
+      '<p style="font-size:12px;color:var(--muted)">Méthode : '+(viaGist?'GitHub (gist secret)':'cloud anonyme')+' · Dernière synchro : '+(state.sync.last?new Date(state.sync.last).toLocaleString('fr-FR'):'—')+'</p>'+
+      (viaGist?'<p style="font-size:12px;color:var(--muted)">Sur ton autre appareil : méthode GitHub → colle le <b>même token</b> + ce code dans « Déjà un gist ? ».</p>':'<p style="font-size:12px;color:var(--muted)">Sur ton autre appareil : colle ce code dans « Déjà un code ? ».</p>')+
       '<button class="primary" onclick="pushSync()">⬆️ Envoyer maintenant</button> '+
       '<button onclick="pullSync()">⬇️ Récupérer maintenant</button><br><br>'+
       '<button onclick="disconnectSync()" style="color:var(--bad)">Déconnecter cet appareil</button>'+
-      '<p style="font-size:12px;color:var(--muted);margin-top:10px">Tout est automatique : chaque coche part ~2s après, et chaque appareil récupère à l’ouverture et toutes les minutes. Un coche fait sur un appareil s’affiche sur l’autre.</p>';
+      '<p style="font-size:12px;color:var(--muted);margin-top:10px">Tout est automatique : chaque coche part ~2s après, et chaque appareil récupère à l’ouverture et toutes les minutes.</p>';
   } else {
-    html='<p><b>Sur ton appareil principal</b> (celui qui a déjà tes données) : crée un code.</p>'+
-      '<button class="primary" onclick="createSync()">☁️ Créer un code de synchronisation</button>'+
-      '<p style="margin-top:14px"><b>Sur l’autre appareil</b> : colle le code ici.</p>'+
-      '<div class="setrow"><input type="text" id="syncCodeInput" placeholder="Colle le code ici"><button onclick="connectSync()">LIÉ</button></div>'+
-      '<p style="font-size:12px;color:var(--muted);margin-top:10px">La synchro passe par un service cloud anonyme : aucun compte, aucune donnée personnelle — juste tes cochages, accessibles uniquement avec ce code aléatoire.</p>';
+    html='<p><b>Méthode recommandée — via ton compte GitHub</b> (fiable, gist secret) :</p>'+
+      '<ol style="font-size:13px;color:var(--muted);padding-left:20px;line-height:1.7">'+
+      '<li>Clique ce lien : <a class="link" href="https://github.com/settings/tokens/new?scopes=gist&description=DISCIPLINE" target="_blank">créer mon token GitHub (1 clic)</a></li>'+
+      '<li>Clique <b>Generate token</b> en bas de la page GitHub</li>'+
+      '<li>Copie le token (ghp_...) et colle-le ici :</li></ol>'+
+      '<div class="setrow"><input type="text" id="ghTokenInput" placeholder="ghp_xxxxxxxx"><button onclick="gistCreateOrLink()">ACTIVER</button></div>'+
+      '<div class="sep"></div>'+
+      '<p style="font-size:13px"><b>Sur ton autre appareil</b> : même token + le code du gist :</p>'+
+      '<div class="setrow"><input type="text" id="ghGistInput" placeholder="Code du gist (optionnel ici)"><button onclick="gistCreateOrLink()">LIÉ</button></div>'+
+      '<div class="sep"></div>'+
+      '<p style="font-size:13px"><b>Plan C — cloud anonyme</b> (bloqué sur certaines connexions) :</p>'+
+      '<button onclick="createSync()">☁️ Essayer les services cloud</button>'+
+      '<p style="margin-top:10px;font-size:13px">Ou colle un code existant :</p>'+
+      '<div class="setrow"><input type="text" id="syncCodeInput" placeholder="Colle le code ici"><button onclick="connectSync()">LIÉ</button></div>';
   }
   modal2('☁️ Synchronisation téléphone ↔ PC', html);
 }
@@ -701,6 +777,13 @@ let settingsRows=[];
 function esc(x){ return String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 function settingsModal(){
+  modal2('⚙️ Réglages',
+    '<button class="menubtn" onclick="missionsEditor()">🎯 Missions quotidiennes (nom, XP, masquer, ajouter)</button>'+
+    '<button class="menubtn" onclick="recipesEditor()">🍳 Recettes du dimanche (les choisir soi-même)</button>'+
+    '<button class="menubtn" onclick="goalsEditor()">🗺️ Objectifs du programme (mois & contenus)</button>');
+}
+
+function missionsEditor(){
   settingsRows=[];
   const st=(state.settings&&state.settings.tasks)||{};
   TASKS_WEEK.forEach(t=>{
@@ -751,6 +834,74 @@ function saveSettings(){
   state.settings={tasks:tasks, custom:custom};
   save(); renderAll(); closeModal2();
   toast('Réglages enregistrés ✓');
+}
+
+/* ---- Éditeur des recettes du dimanche ---- */
+
+let ER=[];
+function recipesEditor(){
+  ER=(state.settings.recipes&&state.settings.recipes.length?state.settings.recipes:RECIPES).map(r=>({n:r.n, t:r.t||'', ing:[...(r.ing||[])], st:[...(r.st||[])]}));
+  renderRecipesEditor();
+  modal2('🍳 Mes recettes du dimanche',
+    '<div id="recRows"></div>'+
+    '<button onclick="ER.push({n:\'Nouvelle recette\', t:\'45 min\', ing:[\'Ingrédient 1\'], st:[\'Étape 1\']});renderRecipesEditor()">＋ Ajouter une recette</button> '+
+    '<button class="primary" onclick="saveRecipes()">ENREGISTRER</button>'+
+    '<p style="font-size:12px;color:var(--muted);margin-top:10px">Une recette différente est proposée chaque dimanche (rotation). Ingrédients et étapes : une ligne par élément. Si tu enregistres une liste vide, les recettes par défaut reviennent.</p>');
+  renderRecipesEditor();
+}
+function renderRecipesEditor(){
+  const box=document.getElementById('recRows'); if(!box) return;
+  box.innerHTML=ER.map((r,i)=>
+    '<div class="edbox">'+
+    '<div class="setrow"><span class="ico">🍽️</span><input type="text" value="'+esc(r.n)+'" placeholder="Nom de la recette" oninput="ER['+i+'].n=this.value">'+
+    '<input type="text" style="max-width:110px" value="'+esc(r.t||'')+'" placeholder="45 min" oninput="ER['+i+'].t=this.value">'+
+    '<button onclick="ER.splice('+i+',1);renderRecipesEditor()" style="color:var(--bad)">✕</button></div>'+
+    '<label>Ingrédients (1 par ligne)</label>'+
+    '<textarea oninput="ER['+i+'].ing=this.value.split(String.fromCharCode(10))">'+esc(r.ing.join(String.fromCharCode(10)))+'</textarea>'+
+    '<label>Étapes (1 par ligne)</label>'+
+    '<textarea oninput="ER['+i+'].st=this.value.split(String.fromCharCode(10))">'+esc(r.st.join(String.fromCharCode(10)))+'</textarea>'+
+    '</div>'
+  ).join('')||'<p style="color:var(--muted);font-size:13px">Aucune recette — ajoute-en une.</p>';
+}
+function saveRecipes(){
+  const list=ER.filter(r=>r.n&&r.n.trim()).map(r=>({n:r.n.trim(), t:(r.t||'').trim(), ing:(r.ing||[]).map(x=>x.trim()).filter(Boolean), st:(r.st||[]).map(x=>x.trim()).filter(Boolean)}));
+  if(!list.length){ toast('Il faut au moins une recette'); return; }
+  state.settings.recipes=list;
+  save(); renderAll(); closeModal2();
+  toast(list.length+' recette(s) enregistrée(s) ✓');
+}
+
+/* ---- Éditeur des objectifs du programme ---- */
+
+let EG=[];
+function goalsEditor(){
+  EG=(state.settings.goals&&state.settings.goals.length?state.settings.goals:MONTHLY_GOALS).map(g=>({m:g.m, i:g.i||'📌', g:[...(g.g||[])]}));
+  renderGoalsEditor();
+  modal2('🗺️ Mes objectifs du programme',
+    '<div id="goalRows"></div>'+
+    '<button onclick="EG.push({m:\'Nouveau mois\', i:\'📌\', g:[\'Objectif 1\']});renderGoalsEditor()">＋ Ajouter un mois</button> '+
+    '<button class="primary" onclick="saveGoals()">ENREGISTRER</button>'+
+    '<p style="font-size:12px;color:var(--muted);margin-top:10px">Un objectif par ligne. Le mois en cours est mis en avant automatiquement quand le nom correspond (ex : Décembre). Liste vide = retour aux objectifs d’origine.</p>');
+  renderGoalsEditor();
+}
+function renderGoalsEditor(){
+  const box=document.getElementById('goalRows'); if(!box) return;
+  box.innerHTML=EG.map((g,i)=>
+    '<div class="edbox">'+
+    '<div class="setrow"><input type="text" style="max-width:70px" value="'+esc(g.i||'📌')+'" oninput="EG['+i+'].i=this.value">'+
+    '<input type="text" value="'+esc(g.m)+'" placeholder="Mois" oninput="EG['+i+'].m=this.value">'+
+    '<button onclick="EG.splice('+i+',1);renderGoalsEditor()" style="color:var(--bad)">✕</button></div>'+
+    '<label>Objectifs (1 par ligne)</label>'+
+    '<textarea oninput="EG['+i+'].g=this.value.split(String.fromCharCode(10))">'+esc(g.g.join(String.fromCharCode(10)))+'</textarea>'+
+    '</div>'
+  ).join('')||'<p style="color:var(--muted);font-size:13px">Aucun mois — ajoute-en un.</p>';
+}
+function saveGoals(){
+  const list=EG.filter(g=>g.m&&g.m.trim()).map(g=>({m:g.m.trim(), i:g.i||'📌', g:(g.g||[]).map(x=>x.trim()).filter(Boolean)}));
+  if(!list.length){ toast('Il faut au moins un mois'); return; }
+  state.settings.goals=list;
+  save(); renderAll(); closeModal2();
+  toast('Objectifs enregistrés ✓');
 }
 
 /* ================= MODALE GÉNÉRIQUE ================= */
