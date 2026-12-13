@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DISCIPLINE — Agent de suivi de routine</title>
+<style>
+  :root{
+    --bg:#0b0e17; --bg2:#111527; --card:#161b2e; --card2:#1c2340;
+    --accent:#f5c542; --accent2:#ff9f1c; --good:#2ecc71; --bad:#e74c3c;
+    --txt:#eef1fa; --muted:#8a93b5; --line:#262e4d;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:radial-gradient(1200px 600px at 70% -10%, #1a2145 0%, var(--bg) 55%);
+    color:var(--txt);font-family:'Segoe UI',system-ui,sans-serif;min-height:100vh;padding-bottom:60px}
+  .wrap{max-width:980px;margin:0 auto;padding:16px}
+
+  /* ===== HEADER / PROFIL ===== */
+  header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:18px 20px;margin-bottom:14px;
+    background:linear-gradient(135deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:18px;
+    box-shadow:0 10px 30px rgba(0,0,0,.45)}
+  .lvl-badge{width:78px;height:78px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    font-weight:800;font-size:26px;border:3px solid var(--accent);background:#0e1222;flex-shrink:0;
+    box-shadow:0 0 22px rgba(245,197,66,.35); animation:pulse 3s infinite}
+  .lvl-badge small{font-size:9px;letter-spacing:2px;color:var(--muted)}
+  @keyframes pulse{0%,100%{box-shadow:0 0 18px rgba(245,197,66,.3)}50%{box-shadow:0 0 34px rgba(245,197,66,.6)}}
+  .profil{flex:1;min-width:240px}
+  .palier-name{font-size:22px;font-weight:800;letter-spacing:1px}
+  .palier-sub{color:var(--muted);font-size:12px;margin:2px 0 8px}
+  .xpbar{height:14px;background:#0d1120;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+  .xpfill{height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent));border-radius:8px;
+    transition:width .6s cubic-bezier(.2,.9,.3,1.2);position:relative}
+  .xpfill::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(45deg,rgba(255,255,255,.15) 0 8px,transparent 8px 16px);animation:slide 1.2s linear infinite}
+  @keyframes slide{to{background-position:32px 0}}
+  .xp-txt{font-size:12px;color:var(--muted);margin-top:5px;display:flex;justify-content:space-between}
+  .streak{ text-align:center;background:#0e1222;border:1px solid var(--line);border-radius:14px;padding:10px 16px}
+  .streak .n{font-size:28px;font-weight:800;color:var(--accent2)}
+  .streak .l{font-size:10px;color:var(--muted);letter-spacing:1px}
+
+  /* ===== ONGLETS JOURS ===== */
+  .daytabs{display:flex;gap:6px;margin-bottom:14px;overflow-x:auto;padding-bottom:4px}
+  .daytab{flex:1;min-width:96px;text-align:center;padding:10px 6px;border-radius:12px;cursor:pointer;
+    background:var(--card);border:1px solid var(--line);transition:.2s;user-select:none}
+  .daytab:hover{transform:translateY(-2px);border-color:var(--accent)}
+  .daytab.active{background:linear-gradient(135deg,#2a2f16,#1c2340);border-color:var(--accent);box-shadow:0 4px 18px rgba(245,197,66,.25)}
+  .daytab .d{font-weight:700;font-size:13px}
+  .daytab .s{font-size:10px;color:var(--muted);margin-top:2px}
+  .daytab.today .d::after{content:' •';color:var(--accent)}
+  .daytab .s.done{color:var(--good);font-weight:700}
+
+  /* ===== CARTES TÂCHES ===== */
+  .tasks{display:grid;gap:10px}
+  .task{display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;padding:14px 16px;cursor:pointer;transition:.15s;position:relative;overflow:hidden}
+  .task:hover{transform:translateX(4px);border-color:var(--accent)}
+  .task.done{background:linear-gradient(90deg,rgba(46,204,113,.12),var(--card));border-color:rgba(46,204,113,.5)}
+  .task .ico{font-size:26px;width:38px;text-align:center;flex-shrink:0}
+  .task .body{flex:1}
+  .task .t{font-weight:700;font-size:15px}
+  .task .d{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.5}
+  .task .pts{font-size:12px;font-weight:800;color:var(--accent);background:#0e1222;border:1px solid var(--line);
+    padding:4px 10px;border-radius:10px;flex-shrink:0}
+  .task .check{width:26px;height:26px;border-radius:8px;border:2px solid var(--muted);flex-shrink:0;
+    display:flex;align-items:center;justify-content:center;font-size:16px;transition:.2s}
+  .task.done .check{background:var(--good);border-color:var(--good);color:#fff;transform:scale(1.1)}
+  .task.locked{opacity:.45;cursor:not-allowed;filter:grayscale(.6)}
+  .task.locked:hover{transform:none;border-color:var(--line)}
+
+  details.plan{margin-top:10px;background:var(--bg2);border:1px dashed var(--line);border-radius:12px;padding:12px 16px;font-size:13px;color:var(--muted);line-height:1.7}
+  details.plan summary{cursor:pointer;color:var(--txt);font-weight:600;font-size:13px}
+  details.plan b{color:var(--accent)}
+
+  /* ===== BILAN DU JOUR ===== */
+  .daybar{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-top:14px}
+  .daybar .ring{--p:0;width:52px;height:52px;border-radius:50%;flex-shrink:0;
+    background:conic-gradient(var(--accent) calc(var(--p)*1%), #0d1120 0);
+    display:flex;align-items:center;justify-content:center}
+  .daybar .ring::before{content:attr(data-v) '%';width:40px;height:40px;border-radius:50%;background:var(--card);
+    display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800}
+  .daybar .msg{font-size:14px;font-weight:600}
+
+  /* ===== GRILLES (stats / badges / objectifs) ===== */
+  h2{font-size:15px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin:26px 0 10px;display:flex;align-items:center;gap:8px}
+  h2::after{content:'';flex:1;height:1px;background:var(--line)}
+  .grid{display:grid;gap:10px}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+  .g4{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;text-align:center}
+  .stat .v{font-size:24px;font-weight:800;color:var(--accent)}
+  .stat .l{font-size:11px;color:var(--muted);margin-top:3px}
+  .bars{display:flex;align-items:flex-end;gap:8px;height:110px;padding:10px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+  .bars .b{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
+  .bars .col{width:70%;border-radius:6px 6px 0 0;background:linear-gradient(180deg,var(--accent),var(--accent2));min-height:3px;transition:height .5s}
+  .bars .lab{font-size:10px;color:var(--muted)}
+  .badge{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center;transition:.2s}
+  .badge.on{border-color:var(--accent);background:linear-gradient(160deg,#2a2410,var(--card));box-shadow:0 4px 16px rgba(245,197,66,.2)}
+  .badge .i{font-size:26px;filter:grayscale(1);opacity:.35}
+  .badge.on .i{filter:none;opacity:1}
+  .badge .n{font-size:12px;font-weight:700;margin-top:4px}
+  .badge.on .n{color:var(--accent)}
+  .badge .d{font-size:10px;color:var(--muted);margin-top:2px}
+  .goal{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .goal summary{padding:12px 16px;cursor:pointer;font-weight:700;font-size:14px;display:flex;gap:10px;align-items:center}
+  .goal summary::marker{color:var(--accent)}
+  .goal ul{padding:0 16px 14px 38px;font-size:13px;color:var(--muted);line-height:1.8}
+
+  /* ===== PALIERS ===== */
+  .tiers{display:grid;gap:8px}
+  .tier{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;transition:.2s}
+  .tier.current{border-color:var(--accent);background:linear-gradient(90deg,rgba(245,197,66,.12),var(--card))}
+  .tier.past{opacity:.55}
+  .tier .em{font-size:22px}
+  .tier .nm{font-weight:700;font-size:14px;flex:1}
+  .tier .rg{font-size:11px;color:var(--muted)}
+
+  /* ===== RECETTE DIMANCHE ===== */
+  .recipe{background:linear-gradient(160deg,#241a2e,var(--card));border:1px solid #6c4bb6;border-radius:18px;padding:20px;
+    box-shadow:0 8px 30px rgba(108,75,182,.25)}
+  .recipe h3{font-size:20px;margin-bottom:4px}
+  .recipe .meta{color:var(--muted);font-size:12px;margin-bottom:12px}
+  .recipe .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:640px){.recipe .cols{grid-template-columns:1fr}}
+  .recipe h4{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#b18cff;margin-bottom:6px}
+  .recipe li{font-size:13px;line-height:1.8;color:var(--txt);list-style:none;padding-left:18px;position:relative}
+  .recipe li::before{content:'›';position:absolute;left:0;color:#b18cff;font-weight:800}
+  .rest-note{margin-top:14px;background:var(--bg2);border:1px dashed var(--line);border-radius:12px;padding:12px 16px;font-size:13px;color:var(--muted);line-height:1.6}
+
+  /* ===== BOUTONS ===== */
+  .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+  button{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:9px 16px;
+    cursor:pointer;font-size:13px;font-weight:600;transition:.2s}
+  button:hover{border-color:var(--accent);transform:translateY(-2px)}
+  button.primary{background:linear-gradient(135deg,var(--accent2),var(--accent));color:#1a1405;border:none}
+
+  /* ===== MODALES / TOAST ===== */
+  .overlay{position:fixed;inset:0;background:rgba(5,7,14,.8);display:none;align-items:center;justify-content:center;z-index:50;backdrop-filter:blur(4px)}
+  .overlay.show{display:flex;animation:fade .3s}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  .modal{background:linear-gradient(160deg,#241f0e,var(--card2));border:2px solid var(--accent);border-radius:22px;
+    padding:34px 40px;text-align:center;max-width:380px;animation:pop .5s cubic-bezier(.2,1.4,.4,1)}
+  @keyframes pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+  .modal .big{font-size:56px;animation:bounce 1s infinite}
+  @keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+  .modal h3{font-size:22px;margin:10px 0 6px}
+  .modal p{color:var(--muted);font-size:14px;line-height:1.6}
+  .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--card2);
+    border:1px solid var(--accent);border-radius:12px;padding:12px 22px;font-weight:700;font-size:14px;
+    transition:transform .4s cubic-bezier(.2,1.2,.4,1);z-index:60;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+  .toast.show{transform:translateX(-50%) translateY(0)}
+  .confetti{position:fixed;top:-10px;font-size:18px;z-index:55;pointer-events:none;animation:fall linear forwards}
+  @keyframes fall{to{transform:translateY(105vh) rotate(720deg);opacity:.2}}
+  footer{text-align:center;color:var(--muted);font-size:11px;margin-top:40px;line-height:1.8}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="lvl-badge" id="lvlBadge"><small>NIVEAU</small><span id="lvlNum">1</span></div>
+    <div class="profil">
+      <div class="palier-name" id="palierName">RECRUE</div>
+      <div class="palier-sub" id="palierSub">Palier I — la discipline commence</div>
+      <div class="xpbar"><div class="xpfill" id="xpFill" style="width:0%"></div></div>
+      <div class="xp-txt"><span id="xpTxt">0 XP</span><span id="xpNext">300 XP pour le niveau suivant</span></div>
+    </div>
+    <div class="streak"><div class="n" id="streakN">🔥 0</div><div class="l">JOURS D'AFFILÉE</div></div>
+  </header>
+
+  <div class="daytabs" id="daytabs"></div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="daybar">
+    <div class="ring" id="dayRing" data-v="0" style="--p:0"></div>
+    <div class="msg" id="dayMsg">Coche tes missions pour lancer la journée.</div>
+  </div>
+
+  <div id="sundaySection" style="display:none"></div>
+
+  <h2>📊 Bilan de la semaine</h2>
+  <div class="grid g4">
+    <div class="stat"><div class="v" id="stWeek">0</div><div class="l">XP SEMAINE</div></div>
+    <div class="stat"><div class="v" id="stTotal">0</div><div class="l">XP TOTAL</div></div>
+    <div class="stat"><div class="v" id="stPerfect">0</div><div class="l">JOURS PARFAITS</div></div>
+    <div class="stat"><div class="v" id="stBest">0</div><div class="l">MEILLEURE SÉRIE</div></div>
+  </div>
+  <div class="bars" id="weekBars" style="margin-top:10px"></div>
+
+  <h2>🏆 Paliers & niveaux</h2>
+  <div class="tiers" id="tiers"></div>
+
+  <h2>🎖️ Badges</h2>
+  <div class="grid g4" id="badges"></div>
+
+  <h2>🎯 Objectifs du programme (ton fichier)</h2>
+  <div class="grid g2" id="goals"></div>
+
+  <div class="actions">
+    <button class="primary" onclick="exportData()">💾 Sauvegarder (export)</button>
+    <button onclick="document.getElementById('importFile').click()">📂 Importer</button>
+    <input type="file" id="importFile" accept=".json" style="display:none" onchange="importData(event)">
+    <button onclick="resetData()" style="color:var(--bad)">🗑️ Tout réinitialiser</button>
+  </div>
+
+  <footer>
+    Discipline · Du lundi au samedi : Allemand (matin 10h-13h) + Finance d'entreprise (14h-17h) · Dimanche : récupération<br>
+    Tes données restent sur cet appareil (localStorage). Exporte régulièrement une sauvegarde.
+  </footer>
+</div>
+
+<!-- Modale célébration -->
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <div class="big" id="modalIcon">🎉</div>
+    <h3 id="modalTitle"></h3>
+    <p id="modalText"></p>
+    <br><button class="primary" onclick="closeModal()">CONTINUER 💪</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= DONNÉES DU PROGRAMME (issu du fichier fourni) ================= */
+
+const WORKOUTS = {
+  1:{name:'Dos & Biceps', ex:['Biceps curl à la poulie','Tirage verticale','Curl marteau','Rowing haltère sur banc incliné','Curl haltère sur banc incliné','Extension lombaires']},
+  2:{name:'Pec & Triceps', ex:['Dips assisté machine buste penché (pec)','Dips assisté machine buste droit (triceps)','Chest press à la machine','Extension triceps poulie vers le bas','Pec deck butterfly','Extension triceps arrière avec kettlebell']},
+  3:{name:'Explosivité jambes, cou & épaules', ex:['Shrug haltères + kettlebell (2x2)','Bulgarian split squat avec haltères','Goblet squat avec kettlebell','Développé militaire debout','Saut vertical depuis les genoux (le plus vite possible)','Bulgarian split squat + passage de barre de chaque côté']},
+  4:{name:'Natation', ex:['200 m crawl','200 m brasse','200 m dos','200 m crawl']},
+  5:{name:'Force', ex:['Kettlebell flip','Tour du monde avec disque','Landmine alternate grips','Landmine rotation','Landmine squat to push','Farmer carry']},
+  6:{name:'Fractionné + Sprint', ex:['Échauffement progressif','Fractionné (intervalles)','Sprints courts','Retour au calme + étirements']},
+  7:null
+};
+
+const MONTHLY_GOALS = [
+  {m:'Décembre',i:'🎄',g:['Finir la grosse fiche de finance et la maîtriser par cœur','Reprendre les bases de l\u2019allemand : 3 temps, verbes forts, vocabulaire','Prendre un abonnement 2 mois Basic Fit']},
+  {m:'Janvier',i:'❄️',g:['Finance : London Fox — modules A, B, C, D, E','Events Finance sur Paris','Allemand : 4 cas, pronoms, prépositions, verbes, présent, passé, construction de phrases, comparaisons, impératif, adjectifs','Salle 1h–1h30']},
+  {m:'Février',i:'🧊',g:['Finance : London Fox — modules F et M','Allemand : subordonnées, infinitif, relatives, Konjunktiv II, passif, futur, déclinaisons adjectivales, connecteurs, prépositions','Salle 1h–1h30']},
+  {m:'Mars',i:'🌱',g:['Bilan des compétences Allemand + Finance, restructurer la suite','Allemand : progression + lecture d\u2019articles','Plan sportif : mobilité, poids du corps, vitesse','Finance : doc descriptif des grandes boîtes de finance, 3 certifications, entretiens blancs Brio (facile), maj Jobteaser / WTTJ / CareerOS']},
+  {m:'Avril',i:'🌸',g:['Finance : expert Excel, modèles de valorisation, notions d\u2019anglais, questions techniques, comptes rendus de Gaspard, amélioration du CV','Postuler M&A, entretiens blancs Brio (intermédiaire)','Allemand : progression + articles']},
+  {m:'Mai',i:'☀️',g:['Postuler M&A, petites structures PE / VC, entretiens blancs Brio (difficile)','Allemand : progression + articles']}
+];
+
+const RECIPES = [
+  {n:'Poulet rôti au citron & légumes au four', t:'1h15 · pour 2', ing:['4 cuisses de poulet','2 citrons','4 pommes de terre','3 carottes','1 courgette','Huile d\u2019olive, thym, romarin, ail, sel, poivre'], st:['Préchauffe le four à 200°C.','Découpe les légumes en gros morceaux, dispose-les dans un plat avec huile, ail et herbes.','Pose le poulet dessus, arrose d\u2019huile, citron en quartiers autour.','Enfourne 1h en arrosant à mi-cuisson.','Repose 5 min avant de servir. 🍋']},
+  {n:'Curry de pois chiches au lait de coco', t:'35 min · végétarien', ing:['2 boîtes de pois chiches','40 cl de lait de coco','1 oignon, 2 gousses d\u2019ail','Gingembre, cumin, curcuma, curry','1 boîte de tomates concassées','Épinards frais, riz basmati'], st:['Fais revenir oignon, ail et gingembre.','Ajoute les épices, laisse torréfier 1 min.','Ajoute tomates + pois chiches, mijote 15 min.','Verse le lait de coco + épinards, 10 min de plus.','Sers avec le riz. 🍛']},
+  {n:'Saumon teriyaki & riz', t:'30 min · riche en oméga-3', ing:['2 pavés de saumon','Sauce soja, miel, gingembre, ail','Riz basmati','1 concombre, graines de sésame'], st:['Mélange soja + miel + gingembre + ail.','Cuis le saumon 4 min de chaque côté, badigeonne de sauce en fin de cuisson.','Cuis le riz.','Déglace la poêle avec le reste de sauce, nappe le saumon.','Sers avec riz, concombre et sésame. 🍣']},
+  {n:'Lasagnes maison bœuf-épinards', t:'1h30 · réconfort', ing:['9 feuilles de lasagne','500 g de bœuf haché','400 g d\u2019épinards','Béchamel (beurre, farine, lait)','Sauce tomate, oignon, ail','Parmesan, mozzarella'], st:['Prépare la sauce tomate avec oignon, ail et bœuf, 20 min.','Fais fondre les épinards.','Béchamel : beurre + farine + lait, sale, muscade.','Montage : viande, épinards, béchamel, pâtes — x3.','Mozzarella + parmesan dessus, four 200°C, 35 min. 🧀']},
+  {n:'Bowl poulet, riz, avocat & œuf mollet', t:'40 min · équilibré', ing:['2 blancs de poulet','Riz','2 avocats','2 œufs','Concombre, maïs, tomates cerises','Sauce : yaourt, citron, herbes'], st:['Cuis le riz.','Marinne et grille le poulet, coupe en lamelles.','Œufs mollets : 6 min dans l\u2019eau bouillante, écale.','Assemble le bowl avec les légumes.','Sauce yaourt-citron par-dessus. 🥑']},
+  {n:'Pâtes carbonara (la vraie)', t:'25 min · simple & bon', ing:['400 g de spaghetti','200 g de guanciale ou lardons','4 jaunes d\u2019œufs + 1 œuf entier','100 g de pecorino (ou parmesan)','Poivre noir du moulin'], st:['Fais rissoler le guanciale sans matière grasse.','Mélange jaunes + œuf + fromage + poivre.','Cuis les pâtes al dente, garde un verre d\u2019eau de cuisson.','Hors du feu : pâtes + gras + mélange œuf, en remuant avec un peu d\u2019eau de cuisson.','Jamais de crème. Buon appetito. 🍝']}
+];
+
+/* ================= SYSTÈME DE PALIERS / NIVEAUX ================= */
+
+const XP_PER_LEVEL = 300;
+const TIERS = [
+  {name:'RECRUE',      icon:'🥚', sub:'La discipline commence', color:'#8a93b5'},
+  {name:'DISCIPLINÉ',  icon:'⚔️', sub:'Tu tiens le rythme',     color:'#4aa3df'},
+  {name:'GUERRIER',    icon:'🛡️', sub:'Rien ne te détourne',    color:'#2ecc71'},
+  {name:'MACHINE',     icon:'🤖', sub:'Méthode allemande',      color:'#b18cff'},
+  {name:'GLADIATEUR',  icon:'🔥', sub:'Le feu intérieur',       color:'#ff9f1c'},
+  {name:'LÉGENDE',     icon:'👑', sub:'Niveau mythique',        color:'#f5c542'}
+];
+const LEVELS_PER_TIER = 4;
+
+const TASKS_WEEK = [
+  {id:'allemand', ico:'🇩🇪', t:'Allemand — 2h45', d:'10h-11h feuille blanche (notions de la veille) · 11h-11h30 nouvelle notion · 11h45-13h Anki : 5 mots + 20 verbes, traduction FR→DE', pts:20},
+  {id:'finance',  ico:'💼', t:'Finance d\u2019entreprise — 2h45', d:'14h-14h30 révisions feuille blanche · 14h30-15h30 deux nouvelles notions + exercices · 15h45-17h formation / certifications', pts:20},
+  {id:'sport',    ico:'🏋️', t:'Séance de sport', d:'Séance du jour réalisée (voir détail ci-dessous)', pts:20},
+  {id:'ecran',    ico:'📵', t:'Moins de 3h d\u2019écran', d:'Hors travail d\u2019étude : réseaux sociaux, vidéos, distraction', pts:15},
+  {id:'nofap',    ico:'🧠', t:'NoFap', d:'Maîtrise de soi. Chaque jour compté est une victoire.', pts:15}
+];
+const BONUS_PERFECT = 10;
+
+const BADGES = [
+  {id:'first',   i:'👶', n:'Premier pas',      d:'1er jour enregistré',            test:s=>s.totalDays>=1},
+  {id:'perfect', i:'💯', n:'Jour parfait',     d:'Une journée à 100%',             test:s=>s.perfectDays>=1},
+  {id:'w7',      i:'🔥', n:'Flamme 7',         d:'7 jours d\u2019affilée',         test:s=>s.bestStreak>=7},
+  {id:'w30',     i:'🌋', n:'Flamme 30',        d:'30 jours d\u2019affilée',        test:s=>s.bestStreak>=30},
+  {id:'week600', i:'📅', n:'Semaine parfaite', d:'600 XP en une semaine',          test:s=>s.bestWeek>=600},
+  {id:'screen30',i:'📵', n:'Esprit clair',     d:'30 jours écran < 3h',            test:s=>s.screenDays>=30},
+  {id:'nofap30', i:'🧠', n:'Spartiate',        d:'30 jours NoFap',                 test:s=>s.nofapDays>=30},
+  {id:'de30',    i:'🇩🇪', n:'Bibliothécaire',   d:'30 sessions d\u2019allemand',    test:s=>s.germanDays>=30},
+  {id:'fin30',   i:'💼', n:'Wolf of Chesnay',  d:'30 sessions de finance',         test:s=>s.financeDays>=30},
+  {id:'sport30', i:'💪', n:'Athlète',          d:'30 séances de sport',            test:s=>s.sportDays>=30},
+  {id:'chef',    i:'👨‍🍳', n:'Chef du dimanche', d:'4 recettes cuisinées',           test:s=>s.cookDays>=4},
+  {id:'lvl10',   i:'🚀', n:'Niveau 10',        d:'Atteindre le niveau 10',         test:s=>levelFromXp(s.xp).level>=10}
+];
+
+/* ================= ÉTAT ================= */
+
+let state = load();
+function load(){
+  try{ const s = JSON.parse(localStorage.getItem('discipline_v1')); if(s && s.days) return s; }catch(e){}
+  return {days:{}, seenBadges:[], seenLevels:[], lastLevelToast:0};
+}
+function save(){ localStorage.setItem('discipline_v1', JSON.stringify(state)); }
+
+/* ================= HELPERS ================= */
+
+const DAY_NAMES = ['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'];
+const DAY_FULL  = ['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'];
+const dkey = d => d.toISOString ? iso(d) : d;
+function iso(d){ const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
+function parseKey(k){ const [y,m,d]=k.split('-').map(Number); return new Date(y,m-1,d); }
+function dayOfWeek(key){ return parseKey(key).getDay(); } // 0=dim
+function todayKey(){ return iso(new Date()); }
+
+function levelFromXp(xp){
+  const level = Math.floor(xp / XP_PER_LEVEL) + 1;
+  const tierIdx = Math.min(Math.floor((level-1)/LEVELS_PER_TIER), TIERS.length-1);
+  return {level, tierIdx};
+}
+function xpForDay(d, key){
+  if(dayOfWeek(key)===0) return d && d.cook ? 30 : 0; // dimanche : recette = 30 XP
+  if(!d) return 0;
+  let pts = 0, all = true;
+  for(const t of TASKS_WEEK){ if(d[t.id]) pts += t.pts; else all = false; }
+  if(all) pts += BONUS_PERFECT;
+  return pts;
+}
+function allXp(){
+  let xp=0, perfect=0, totalDays=0;
+  const c={screen:0,nofap:0,german:0,finance:0,sport:0,cook:0};
+  for(const k in state.days){
+    const d=state.days[k], p=xpForDay(d,k);
+    xp+=p;
+    if(dayOfWeek(k)===0){ if(d.cook) {totalDays++; c.cook++;} continue; }
+    if(p>=100){perfect++; totalDays++;}
+    else if(Object.values(d).some(Boolean)) totalDays++;
+    if(d.ecran)c.screen++; if(d.nofap)c.nofap++; if(d.allemand)c.german++;
+    if(d.finance)c.finance++; if(d.sport)c.sport++;
+  }
+  return {xp,perfect,totalDays,...c};
+}
+function computeStreaks(){
+  const keys=Object.keys(state.days).sort();
+  let best=0,cur=0,prev=null;
+  const counts = k=>{
+    const d=state.days[k], dow=dayOfWeek(k);
+    if(dow===0) return !!d.cook;
+    return xpForDay(d,k)>=70;
+  };
+  for(const k of keys){
+    if(counts(k)){
+      cur = (prev && (parseKey(k)-parseKey(prev))/86400000<=2) ? cur+1 : 1; // dimanche neutre autorisé
+      best=Math.max(best,cur); prev=k;
+    } else if(dayOfWeek(k)!==0){ cur=0; prev=k; }
+  }
+  return {best,cur};
+}
+function weekXp(offset=0){
+  const now=new Date(); const dow=now.getDay();
+  const monday=new Date(now); monday.setDate(now.getDate()-((dow+6)%7)-offset*7);
+  let xp=0;
+  for(let i=0;i<7;i++){ const d=new Date(monday); d.setDate(monday.getDate()+i);
+    xp+=xpForDay(state.days[iso(d)],iso(d)); }
+  return xp;
+}
+function last7(){ const out=[]; const t=new Date();
+  for(let i=6;i>=0;i--){ const d=new Date(t); d.setDate(t.getDate()-i);
+    out.push({k:iso(d),lab:DAY_NAMES[d.getDay()],xp:xpForDay(state.days[iso(d)],iso(d))}); }
+  return out;
+}
+
+/* ================= AFFICHAGE ================= */
+
+let selectedDay = todayKey();
+
+function renderAll(){ renderHeader(); renderTabs(); renderDay(); renderStats(); renderTiers(); renderBadges(); renderGoals(); }
+
+function renderHeader(){
+  const s=allXp(), st=computeStreaks();
+  const {level,tierIdx}=levelFromXp(s.xp);
+  const tier=TIERS[tierIdx];
+  document.getElementById('lvlNum').textContent=level;
+  document.getElementById('palierName').textContent=tier.name+' '+tier.icon;
+  document.getElementById('palierName').style.color=tier.color;
+  document.getElementById('palierSub').textContent='Palier '+['I','II','III','IV','V','VI'][tierIdx]+' — '+tier.sub;
+  const inTier=(s.xp - ((level-1)*XP_PER_LEVEL));
+  document.getElementById('xpFill').style.width=(inTier/XP_PER_LEVEL*100)+'%';
+  document.getElementById('xpTxt').textContent=s.xp+' XP · niveau '+level;
+  document.getElementById('xpNext').textContent=(XP_PER_LEVEL-inTier)+' XP → niveau '+(level+1);
+  document.getElementById('streakN').textContent='🔥 '+st.cur;
+  const lvlKey='lvl_'+level;
+  if(level>1 && !state.seenLevels.includes(lvlKey)){
+    state.seenLevels.push(lvlKey); save();
+    showModal(tier.icon,'NIVEAU '+level+' ATTEINT !','Tu entres dans le palier <b style="color:'+tier.color+'">'+tier.name+'</b>. '+tier.sub+'.');
+    confetti();
+  }
+}
+
+function renderTabs(){
+  const box=document.getElementById('daytabs'); box.innerHTML='';
+  const monday=new Date(); const dow=new Date().getDay();
+  monday.setDate(monday.getDate()-((dow+6)%7));
+  for(let i=0;i<7;i++){
+    const d=new Date(monday); d.setDate(monday.getDate()+i);
+    const k=iso(d);
+    const xp=xpForDay(state.days[k],k);
+    const el=document.createElement('div');
+    el.className='daytab'+(k===selectedDay?' active':'')+(k===todayKey()?' today':'');
+    el.innerHTML='<div class="d">'+DAY_NAMES[d.getDay()]+' '+d.getDate()+'</div><div class="s '+(xp>=100?'done':'')+'">'+
+      (k===todayKey()?"aujourd'hui":xp+' xp')+'</div>';
+    el.onclick=()=>{selectedDay=k;renderTabs();renderDay();};
+    box.appendChild(el);
+  }
+}
+
+function renderDay(){
+  const dow=dayOfWeek(selectedDay);
+  const box=document.getElementById('tasks');
+  const sun=document.getElementById('sundaySection');
+  if(dow===0){
+    box.innerHTML=''; sun.style.display='block';
+    renderSunday(sun); return;
+  }
+  sun.style.display='none';
+  const d=state.days[selectedDay]||{};
+  const wd=WORKOUTS[dow];
+  box.innerHTML='';
+  TASKS_WEEK.forEach(t=>{
+    const el=document.createElement('div');
+    el.className='task'+(d[t.id]?' done':'');
+    const desc = t.id==='sport' ? '<b style="color:var(--accent)">'+wd.name+'</b> — clique pour le détail des exercices' : t.d;
+    el.innerHTML='<div class="ico">'+t.ico+'</div><div class="body"><div class="t">'+t.t+'</div><div class="d">'+desc+'</div>'+
+      (t.id==='sport'?'<details class="plan"><summary>📋 Détail de la séance</summary>'+wd.ex.map(e=>'• '+e).join('<br>')+'</details>':'')+
+      (t.id==='allemand'?'<details class="plan"><summary>📋 Méthode des exercices</summary>Jour 0 : 2F,2I,2D · J1 : 1F,1I,1D · J2 : 1I,1D · J3 : 2D · J5,10,15,20,30 : 2D<br><b>5 mots/jour</b> (éco, vie quotidienne, politique, sports, admin, techno, corps, logement, social) · <b>20 verbes/jour</b> (indispensables, spécifiques, verbes forts)</details>':'')+
+      '</div><div class="pts">+'+t.pts+' XP</div><div class="check">'+(d[t.id]?'✓':'')+'</div>';
+    el.onclick=e=>{
+      if(e.target.tagName==='SUMMARY'||e.target.closest('summary'))return;
+      state.days[selectedDay]=state.days[selectedDay]||{};
+      const was=!!state.days[selectedDay][t.id];
+      state.days[selectedDay][t.id]=!was;
+      if(!was){ toast('+'+t.pts+' XP — '+t.t+' ✓'); }
+      save(); renderAll();
+      const now=xpForDay(state.days[selectedDay],selectedDay);
+      if(!was && now>=100){ showModal('🎉','JOURNÉE PARFAITE !','100% des missions accomplies. Bonus <b>+'+BONUS_PERFECT+' XP</b>. C\u2019est ce genre de journée qui construit la légende.'); confetti(); }
+    };
+    box.appendChild(el);
+  });
+  const xp=xpForDay(d,selectedDay);
+  const ring=document.getElementById('dayRing');
+  ring.dataset.v=Math.round(xp); ring.style.setProperty('--p',xp);
+  document.getElementById('dayMsg').innerHTML = xp>=100 ? '💥 <b>Journée parfaite.</b> Tu n\u2019as laissé aucune excuse te voler cette journée.' :
+    xp>=70 ? '💪 Solide. Il manque '+(100-xp)+' XP pour le jour parfait.' :
+    xp>0 ? 'En route. '+(100-xp)+' XP restants pour aujourd\u2019hui.' :
+    'Coche tes missions pour lancer la journée.';
+}
+
+function renderSunday(sun){
+  const week=Math.floor((new Date(selectedDay)-new Date(2024,0,1))/604800000);
+  const r=RECIPES[((week%RECIPES.length)+RECIPES.length)%RECIPES.length];
+  const d=state.days[selectedDay]||{};
+  sun.innerHTML=
+   '<h2>🍳 Dimanche — Récupération</h2>'+
+   '<div class="recipe"><h3>'+r.n+'</h3><div class="meta">'+r.t+' · '+DAY_FULL[0]+' = zéro sport, zéro études. On cuisine, on récupère, on recharge.</div>'+
+   '<div class="cols"><div><h4>Ingrédients</h4><ul>'+r.ing.map(x=>'<li>'+x+'</li>').join('')+'</ul></div>'+
+   '<div><h4>Préparation</h4><ul>'+r.st.map(x=>'<li>'+x+'</li>').join('')+'</ul></div></div>'+
+   '<div class="task '+(d.cook?'done':'')+'" style="margin-top:14px" onclick="toggleCook()"><div class="ico">🍽️</div>'+
+   '<div class="body"><div class="t">Recette cuisinée</div><div class="d">Le rituel du dimanche : tu nourris le corps qui travaille la semaine.</div></div>'+
+   '<div class="pts">+30 XP</div><div class="check">'+(d.cook?'✓':'')+'</div></div></div>'+
+   '<div class="rest-note">🛌 <b>Règles du dimanche :</b> pas de sport, pas d\u2019études. Sommeil, marche tranquille, proches, préparation de la semaine. <br>'+
+   '📝 C\u2019est aussi le jour du <b>bilan hebdo</b> (Google Notebook) : 15 min pour noter ce qui a marché et ce qui bloque.</div>';
+}
+function toggleCook(){
+  state.days[selectedDay]=state.days[selectedDay]||{};
+  const was=!!state.days[selectedDay].cook;
+  state.days[selectedDay].cook=!was;
+  if(!was) toast('+30 XP — Chef du dimanche ✓');
+  save(); renderAll();
+}
+
+function renderStats(){
+  const s=allXp(), st=computeStreaks();
+  document.getElementById('stWeek').textContent=weekXp();
+  document.getElementById('stTotal').textContent=s.xp;
+  document.getElementById('stPerfect').textContent=s.perfect;
+  document.getElementById('stBest').textContent=st.best;
+  const bars=document.getElementById('weekBars'); bars.innerHTML='';
+  last7().forEach(x=>{
+    const el=document.createElement('div'); el.className='b';
+    el.innerHTML='<div class="col" style="height:'+Math.min(100,x.xp)+'%"></div><div class="lab">'+x.lab+'<br>'+x.xp+'</div>';
+    bars.appendChild(el);
+  });
+}
+
+function renderTiers(){
+  const s=allXp(); const {tierIdx}=levelFromXp(s.xp);
+  const box=document.getElementById('tiers'); box.innerHTML='';
+  TIERS.forEach((t,i)=>{
+    const min=i*LEVELS_PER_TIER*XP_PER_LEVEL, max=min+LEVELS_PER_TIER*XP_PER_LEVEL;
+    const el=document.createElement('div');
+    el.className='tier'+(i===tierIdx?' current':(i<tierIdx?' past':''));
+    el.innerHTML='<span class="em">'+t.icon+'</span><span class="nm" style="color:'+t.color+'">'+t.name+'</span>'+
+      '<span class="rg">'+(i===TIERS.length-1?min+' XP et +':min+' – '+max+' XP')+'</span>'+
+      (i===tierIdx?'<span style="font-size:11px;font-weight:800;color:var(--accent)">ICI</span>':'');
+    box.appendChild(el);
+  });
+}
+
+function renderBadges(){
+  const s=allXp(), st=computeStreaks();
+  const stats={...s,bestStreak:st.best,bestWeek:Math.max(weekXp(),weekXp(1))};
+  const box=document.getElementById('badges'); box.innerHTML='';
+  BADGES.forEach(b=>{
+    const on=b.test(stats);
+    const el=document.createElement('div'); el.className='badge'+(on?' on':'');
+    el.innerHTML='<div class="i">'+b.i+'</div><div class="n">'+b.n+'</div><div class="d">'+b.d+'</div>';
+    if(on && !state.seenBadges.includes(b.id)){
+      state.seenBadges.push(b.id); save();
+      showModal(b.i,'BADGE DÉBLOQUÉ : '+b.n,b.d+' — continue comme ça.');
+      confetti();
+    }
+    box.appendChild(el);
+  });
+}
+
+function renderGoals(){
+  const m=new Date().getMonth();
+  const order=[11,0,1,2,3,4];
+  const box=document.getElementById('goals'); box.innerHTML='';
+  MONTHLY_GOALS.forEach((g,i)=>{
+    const mi=order[i]; const cur=mi===m;
+    const el=document.createElement('details'); el.className='goal';
+    if(cur) el.open=true;
+    el.innerHTML='<summary>'+g.i+' '+g.m+(cur?' <span style="font-size:11px;color:var(--accent);font-weight:800">← MOIS EN COURS</span>':'')+'</summary>'+
+      '<ul>'+g.g.map(x=>'<li>'+x+'</li>').join('')+'</ul>';
+    box.appendChild(el);
+  });
+}
+
+/* ================= UI HELPERS ================= */
+
+function showModal(icon,title,text){
+  document.getElementById('modalIcon').textContent=icon;
+  document.getElementById('modalTitle').textContent=title;
+  document.getElementById('modalText').innerHTML=text;
+  document.getElementById('overlay').classList.add('show');
+}
+function closeModal(){ document.getElementById('overlay').classList.remove('show'); }
+function toast(msg){
+  const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(t._to); t._to=setTimeout(()=>t.classList.remove('show'),2200);
+}
+function confetti(){
+  const chars=['🎉','⭐','🔥','💪','🇩🇪','💼','🏆'];
+  for(let i=0;i<28;i++){
+    const c=document.createElement('div'); c.className='confetti';
+    c.textContent=chars[Math.floor(Math.random()*chars.length)];
+    c.style.left=Math.random()*100+'vw';
+    c.style.animationDuration=(1.5+Math.random()*1.5)+'s';
+    c.style.animationDelay=(Math.random()*.4)+'s';
+    document.body.appendChild(c);
+    setTimeout(()=>c.remove(),3500);
+  }
+}
+
+function exportData(){
+  const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='discipline-sauvegarde-'+todayKey()+'.json'; a.click();
+  toast('Sauvegarde exportée ✓');
+}
+function importData(e){
+  const f=e.target.files[0]; if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{ try{ const s=JSON.parse(r.result); if(s.days){state=s;save();renderAll();toast('Sauvegarde importée ✓');} }catch(x){toast('Fichier invalide');} };
+  r.readAsText(f);
+}
+function resetData(){
+  if(confirm('Tout effacer ? (exporte une sauvegarde avant !)')){ state={days:{},seenBadges:[],seenLevels:[]}; save(); renderAll(); }
+}
+
+/* ================= INIT ================= */
+selectedDay=todayKey();
+renderAll();
+</script>
+</body>
+</html>
