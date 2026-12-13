@@ -150,6 +150,13 @@
   .confetti{position:fixed;top:-10px;font-size:18px;z-index:55;pointer-events:none;animation:fall linear forwards}
   @keyframes fall{to{transform:translateY(105vh) rotate(720deg);opacity:.2}}
   footer{text-align:center;color:var(--muted);font-size:11px;margin-top:40px;line-height:1.8}
+  .toolbar{display:flex;gap:8px;margin:-4px 0 14px;flex-wrap:wrap}
+  .modal input[type=text],.modal input[type=number]{background:#0d1120;border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:8px 10px;font-size:13px}
+  .modal input[type=text]{flex:1;min-width:120px}
+  .modal input[type=number]{width:66px}
+  .setrow{display:flex;gap:6px;align-items:center;margin:7px 0}
+  .setrow .ico{font-size:20px;width:26px;text-align:center}
+  .codebox{font-family:monospace;font-size:14px;background:#0d1120;border:1px solid var(--accent);border-radius:10px;padding:12px;margin:10px 0;word-break:break-all;text-align:center;color:var(--accent);user-select:all}
 </style>
 </head>
 <body>
@@ -165,6 +172,11 @@
     </div>
     <div class="streak"><div class="n" id="streakN">🔥 0</div><div class="l">JOURS D'AFFILÉE</div></div>
   </header>
+
+  <div class="toolbar">
+    <button onclick="syncModal()">☁️ Synchronisation téléphone ↔ PC</button>
+    <button onclick="settingsModal()">⚙️ Réglages</button>
+  </div>
 
   <div class="daytabs" id="daytabs"></div>
 
@@ -206,6 +218,15 @@
     Discipline · Du lundi au samedi : Allemand (matin 10h-13h) + Finance d'entreprise (14h-17h) · Dimanche : récupération<br>
     Tes données restent sur cet appareil (localStorage). Exporte régulièrement une sauvegarde.
   </footer>
+</div>
+
+<!-- Modale générique (synchro / réglages) -->
+<div class="overlay" id="overlay2">
+  <div class="modal" style="text-align:left;max-width:500px;max-height:82vh;overflow:auto">
+    <h3 id="modal2Title" style="text-align:center"></h3><br>
+    <div id="modal2Body"></div>
+    <br><button class="primary" onclick="closeModal2()">FERMER</button>
+  </div>
 </div>
 
 <!-- Modale célébration -->
@@ -272,6 +293,23 @@ const TASKS_WEEK = [
 ];
 const BONUS_PERFECT = 10;
 
+/* ---- Missions effectives (avec réglages personnalisés) ---- */
+function tasks(){
+  const out=[];
+  const st=(state.settings&&state.settings.tasks)||{};
+  TASKS_WEEK.forEach(t=>{
+    const o=st[t.id]||{};
+    if(o.on===false) return;
+    out.push({...t, t:o.label||t.t, pts:(o.pts!==undefined?o.pts:t.pts)});
+  });
+  ((state.settings&&state.settings.custom)||[]).forEach(c=>{
+    if(c.on===false||c.del) return;
+    out.push({id:c.id, ico:c.ico||'⭐', t:c.label, d:c.d||'Mission personnalisée', pts:c.pts||10, custom:true});
+  });
+  return out;
+}
+function dailyMax(){ let p=0; tasks().forEach(t=>p+=t.pts); return p+BONUS_PERFECT; }
+
 const BADGES = [
   {id:'first',   i:'👶', n:'Premier pas',      d:'1er jour enregistré',            test:s=>s.totalDays>=1},
   {id:'perfect', i:'💯', n:'Jour parfait',     d:'Une journée à 100%',             test:s=>s.perfectDays>=1},
@@ -290,11 +328,22 @@ const BADGES = [
 /* ================= ÉTAT ================= */
 
 let state = load();
+function freshState(){ return {days:{}, seenBadges:[], seenLevels:[], updatedAt:0, settings:{tasks:{},custom:[]}, sync:{}}; }
 function load(){
-  try{ const s = JSON.parse(localStorage.getItem('discipline_v1')); if(s && s.days) return s; }catch(e){}
-  return {days:{}, seenBadges:[], seenLevels:[], lastLevelToast:0};
+  try{ const s = JSON.parse(localStorage.getItem('discipline_v1'));
+    if(s && s.days){
+      const f=freshState();
+      for(const k in f) if(s[k]===undefined) s[k]=f[k];
+      return s;
+    }
+  }catch(e){}
+  return freshState();
 }
-function save(){ localStorage.setItem('discipline_v1', JSON.stringify(state)); }
+function save(){
+  state.updatedAt=Date.now();
+  localStorage.setItem('discipline_v1', JSON.stringify(state));
+  if(state.sync && state.sync.code) schedulePush();
+}
 
 /* ================= HELPERS ================= */
 
@@ -315,7 +364,7 @@ function xpForDay(d, key){
   if(dayOfWeek(key)===0) return d && d.cook ? 30 : 0; // dimanche : recette = 30 XP
   if(!d) return 0;
   let pts = 0, all = true;
-  for(const t of TASKS_WEEK){ if(d[t.id]) pts += t.pts; else all = false; }
+  tasks().forEach(t=>{ if(d[t.id]) pts += t.pts; else all = false; });
   if(all) pts += BONUS_PERFECT;
   return pts;
 }
@@ -326,7 +375,7 @@ function allXp(){
     const d=state.days[k], p=xpForDay(d,k);
     xp+=p;
     if(dayOfWeek(k)===0){ if(d.cook) {totalDays++; c.cook++;} continue; }
-    if(p>=100){perfect++; totalDays++;}
+    if(p>=Math.round(dailyMax()*0.7)){perfect++; totalDays++;}
     else if(Object.values(d).some(Boolean)) totalDays++;
     if(d.ecran)c.screen++; if(d.nofap)c.nofap++; if(d.allemand)c.german++;
     if(d.finance)c.finance++; if(d.sport)c.sport++;
@@ -339,7 +388,7 @@ function computeStreaks(){
   const counts = k=>{
     const d=state.days[k], dow=dayOfWeek(k);
     if(dow===0) return !!d.cook;
-    return xpForDay(d,k)>=70;
+    return xpForDay(d,k)>=Math.round(dailyMax()*0.7);
   };
   for(const k of keys){
     if(counts(k)){
@@ -400,7 +449,7 @@ function renderTabs(){
     const xp=xpForDay(state.days[k],k);
     const el=document.createElement('div');
     el.className='daytab'+(k===selectedDay?' active':'')+(k===todayKey()?' today':'');
-    el.innerHTML='<div class="d">'+DAY_NAMES[d.getDay()]+' '+d.getDate()+'</div><div class="s '+(xp>=100?'done':'')+'">'+
+    el.innerHTML='<div class="d">'+DAY_NAMES[d.getDay()]+' '+d.getDate()+'</div><div class="s '+(xp>=dailyMax()?'done':'')+'">'+
       (k===todayKey()?"aujourd'hui":xp+' xp')+'</div>';
     el.onclick=()=>{selectedDay=k;renderTabs();renderDay();};
     box.appendChild(el);
@@ -419,7 +468,7 @@ function renderDay(){
   const d=state.days[selectedDay]||{};
   const wd=WORKOUTS[dow];
   box.innerHTML='';
-  TASKS_WEEK.forEach(t=>{
+  tasks().forEach(t=>{
     const el=document.createElement('div');
     el.className='task'+(d[t.id]?' done':'');
     const desc = t.id==='sport' ? '<b style="color:var(--accent)">'+wd.name+'</b> — clique pour le détail des exercices' : t.d;
@@ -435,16 +484,17 @@ function renderDay(){
       if(!was){ toast('+'+t.pts+' XP — '+t.t+' ✓'); }
       save(); renderAll();
       const now=xpForDay(state.days[selectedDay],selectedDay);
-      if(!was && now>=100){ showModal('🎉','JOURNÉE PARFAITE !','100% des missions accomplies. Bonus <b>+'+BONUS_PERFECT+' XP</b>. C\u2019est ce genre de journée qui construit la légende.'); confetti(); }
+      if(!was && now>=dailyMax()){ showModal('🎉','JOURNÉE PARFAITE !','100% des missions accomplies. Bonus <b>+'+BONUS_PERFECT+' XP</b>. C\u2019est ce genre de journée qui construit la légende.'); confetti(); }
     };
     box.appendChild(el);
   });
   const xp=xpForDay(d,selectedDay);
   const ring=document.getElementById('dayRing');
   ring.dataset.v=Math.round(xp); ring.style.setProperty('--p',xp);
-  document.getElementById('dayMsg').innerHTML = xp>=100 ? '💥 <b>Journée parfaite.</b> Tu n\u2019as laissé aucune excuse te voler cette journée.' :
-    xp>=70 ? '💪 Solide. Il manque '+(100-xp)+' XP pour le jour parfait.' :
-    xp>0 ? 'En route. '+(100-xp)+' XP restants pour aujourd\u2019hui.' :
+  const mx=dailyMax();
+  document.getElementById('dayMsg').innerHTML = xp>=mx ? '💥 <b>Journée parfaite.</b> Tu n\u2019as laissé aucune excuse te voler cette journée.' :
+    xp>=mx*0.7 ? '💪 Solide. Il manque '+(mx-xp)+' XP pour le jour parfait.' :
+    xp>0 ? 'En route. '+(mx-xp)+' XP restants pour aujourd\u2019hui.' :
     'Coche tes missions pour lancer la journée.';
 }
 
@@ -530,6 +580,162 @@ function renderGoals(){
   });
 }
 
+/* ================= SYNCHRONISATION MULTI-APPAREILS ================= */
+
+const SYNC_URL='https://jsonblob.com/api/jsonBlob/';
+function syncPayload(){ const {sync, ...rest}=state; return JSON.stringify(rest); }
+let pushTimer=null;
+function schedulePush(){ clearTimeout(pushTimer); pushTimer=setTimeout(()=>pushSync(true), 2500); }
+
+async function createSync(){
+  try{
+    const r=await fetch(SYNC_URL, {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'}, body:syncPayload()});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const loc=r.headers.get('Location')||r.headers.get('X-jsonblob');
+    if(!loc) throw new Error('localisation introuvable');
+    const code=loc.split('/').pop();
+    state.sync={code:code, last:new Date().toISOString()};
+    save(); renderAll(); syncModal();
+    toast('Synchro activée ✓ Note ton code !');
+  }catch(e){ alert("Impossible de créer la synchro (connexion ?). En attendant, utilise Export/Import dans les actions en bas de page."); }
+}
+
+async function pushSync(silent){
+  if(!state.sync || !state.sync.code) return;
+  try{
+    const r=await fetch(SYNC_URL+state.sync.code, {method:'PUT', headers:{'Content-Type':'application/json'}, body:syncPayload()});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    state.sync.last=new Date().toISOString();
+    localStorage.setItem('discipline_v1', JSON.stringify(state));
+    if(!silent) toast('Envoyé ☁️');
+  }catch(e){ if(!silent) toast('Échec de l’envoi — réessaie'); }
+}
+
+async function pullSync(silent){
+  if(!state.sync || !state.sync.code) return;
+  try{
+    const r=await fetch(SYNC_URL+state.sync.code);
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const remote=await r.json();
+    mergeRemote(remote); renderAll();
+    if(!silent) toast('Récupéré ☁️');
+  }catch(e){ if(!silent) toast('Échec de la récupération — réessaie'); }
+}
+
+function mergeRemote(remote){
+  if(!remote || !remote.days) return;
+  for(const k in remote.days){
+    const l=state.days[k]||{}, m={...l};
+    for(const f in remote.days[k]) m[f]=!!l[f]||!!remote.days[k][f];
+    state.days[k]=m;
+  }
+  state.seenBadges=[...new Set([...(state.seenBadges||[]),...(remote.seenBadges||[])])];
+  state.seenLevels=[...new Set([...(state.seenLevels||[]),...(remote.seenLevels||[])])];
+  if((remote.updatedAt||0)>(state.updatedAt||0) && remote.settings) state.settings=remote.settings;
+  state.updatedAt=Math.max(state.updatedAt||0, remote.updatedAt||0);
+  localStorage.setItem('discipline_v1', JSON.stringify(state));
+}
+
+function connectSync(){
+  const el=document.getElementById('syncCodeInput');
+  const code=(el&&el.value||'').trim();
+  if(!code){ toast('Colle d’abord un code'); return; }
+  state.sync={code:code, last:null};
+  save(); pullSync(true); syncModal(); toast('Appareil lié ✓');
+}
+
+function disconnectSync(){
+  if(confirm('Déconnecter la synchro sur CET appareil ? (les données restent ici)')){
+    state.sync={}; save(); renderAll(); syncModal();
+  }
+}
+
+function syncModal(){
+  let html;
+  if(state.sync && state.sync.code){
+    html='<p>Ton <b>code de synchronisation</b> — colle-le sur ton autre appareil :</p>'+
+      '<div class="codebox">'+state.sync.code+'</div>'+
+      '<p style="font-size:12px;color:var(--muted)">Dernière synchro : '+(state.sync.last?new Date(state.sync.last).toLocaleString('fr-FR'):'—')+'</p>'+
+      '<button class="primary" onclick="pushSync()">⬆️ Envoyer maintenant</button> '+
+      '<button onclick="pullSync()">⬇️ Récupérer maintenant</button><br><br>'+
+      '<button onclick="disconnectSync()" style="color:var(--bad)">Déconnecter cet appareil</button>'+
+      '<p style="font-size:12px;color:var(--muted);margin-top:10px">Tout est automatique : chaque coche part ~2s après, et chaque appareil récupère à l’ouverture et toutes les minutes. Un coche fait sur un appareil s’affiche sur l’autre.</p>';
+  } else {
+    html='<p><b>Sur ton appareil principal</b> (celui qui a déjà tes données) : crée un code.</p>'+
+      '<button class="primary" onclick="createSync()">☁️ Créer un code de synchronisation</button>'+
+      '<p style="margin-top:14px"><b>Sur l’autre appareil</b> : colle le code ici.</p>'+
+      '<div class="setrow"><input type="text" id="syncCodeInput" placeholder="Colle le code ici"><button onclick="connectSync()">LIÉ</button></div>'+
+      '<p style="font-size:12px;color:var(--muted);margin-top:10px">La synchro passe par un service cloud anonyme : aucun compte, aucune donnée personnelle — juste tes cochages, accessibles uniquement avec ce code aléatoire.</p>';
+  }
+  modal2('☁️ Synchronisation téléphone ↔ PC', html);
+}
+
+/* ================= RÉGLAGES (modifier les missions) ================= */
+
+let settingsRows=[];
+function esc(x){ return String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function settingsModal(){
+  settingsRows=[];
+  const st=(state.settings&&state.settings.tasks)||{};
+  TASKS_WEEK.forEach(t=>{
+    const o=st[t.id]||{};
+    settingsRows.push({id:t.id, builtin:true, ico:t.ico, label:o.label||t.t, pts:(o.pts!==undefined?o.pts:t.pts), on:!(o.on===false)});
+  });
+  ((state.settings&&state.settings.custom)||[]).forEach(c=>settingsRows.push({...c}));
+  modal2('⚙️ Réglages des missions',
+    '<div id="setRows"></div>'+
+    '<button onclick="addCustomRow()">＋ Ajouter une mission</button> '+
+    '<button class="primary" onclick="saveSettings()">ENREGISTRER</button>'+
+    '<p style="font-size:12px;color:var(--muted);margin-top:10px">Modifie les noms et les XP, décoche pour masquer une mission, ou ajoute les tiennes. Tout l’historique est recalculé automatiquement.</p>');
+  renderSettingsRows();
+}
+
+function renderSettingsRows(){
+  const box=document.getElementById('setRows'); if(!box) return;
+  box.innerHTML=settingsRows.map((r,i)=>{
+    if(r.del) return '';
+    return '<div class="setrow">'+
+      '<input type="checkbox" '+(r.on!==false?'checked':'')+' onchange="settingsRows['+i+'].on=this.checked">'+
+      '<span class="ico">'+(r.ico||'⭐')+'</span>'+
+      '<input type="text" value="'+esc(r.label)+'" oninput="settingsRows['+i+'].label=this.value">'+
+      '<input type="number" min="0" max="200" value="'+(r.pts!==undefined?r.pts:10)+'" oninput="settingsRows['+i+'].pts=parseInt(this.value)||0">'+
+      (r.builtin?'':'<button onclick="settingsRows['+i+'].del=true;renderSettingsRows()" style="color:var(--bad)">✕</button>')+
+      '</div>';
+  }).join('');
+}
+
+function addCustomRow(){
+  settingsRows.push({id:'c'+Date.now(), ico:'⭐', label:'Nouvelle mission', pts:10, on:true});
+  renderSettingsRows();
+}
+
+function saveSettings(){
+  const tasks={}, custom=[];
+  settingsRows.forEach(r=>{
+    if(r.del) return;
+    if(r.builtin){
+      tasks[r.id]={};
+      if(r.label && r.label!==TASKS_WEEK.find(t=>t.id===r.id).t) tasks[r.id].label=r.label;
+      if(r.pts!==undefined && r.pts!==TASKS_WEEK.find(t=>t.id===r.id).pts) tasks[r.id].pts=r.pts;
+      if(r.on===false) tasks[r.id].on=false;
+    } else {
+      custom.push({id:r.id, ico:r.ico||'⭐', label:(r.label||'Mission').trim()||'Mission', pts:r.pts||10, on:r.on!==false});
+    }
+  });
+  state.settings={tasks:tasks, custom:custom};
+  save(); renderAll(); closeModal2();
+  toast('Réglages enregistrés ✓');
+}
+
+/* ================= MODALE GÉNÉRIQUE ================= */
+function modal2(title,html){
+  document.getElementById('modal2Title').textContent=title;
+  document.getElementById('modal2Body').innerHTML=html;
+  document.getElementById('overlay2').classList.add('show');
+}
+function closeModal2(){ document.getElementById('overlay2').classList.remove('show'); }
+
 /* ================= UI HELPERS ================= */
 
 function showModal(icon,title,text){
@@ -569,12 +775,15 @@ function importData(e){
   r.readAsText(f);
 }
 function resetData(){
-  if(confirm('Tout effacer ? (exporte une sauvegarde avant !)')){ state={days:{},seenBadges:[],seenLevels:[]}; save(); renderAll(); }
+  if(confirm('Tout effacer ? (exporte une sauvegarde avant !)')){ state=freshState(); save(); renderAll(); }
 }
 
 /* ================= INIT ================= */
 selectedDay=todayKey();
 renderAll();
+if(state.sync && state.sync.code) pullSync(true);
+setInterval(()=>{ if(state.sync && state.sync.code) pullSync(true); }, 60000);
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden && state.sync && state.sync.code) pullSync(true); });
 </script>
 </body>
 </html>
